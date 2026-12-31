@@ -1,0 +1,3 @@
+[toolchain]
+# gpui 0.3.0 uses `str::trim_prefix`, which is only stable from Rust 1.100 on.
+channel = "1.100.1"

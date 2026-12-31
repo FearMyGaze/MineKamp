@@ -1,0 +1,11 @@
+[workspace]
+members = ["crates/minekamp-core", "crates/minekamp-ui"]
+resolver = "2"
+
+[package]
+name = "minekamp"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+minekamp-ui = { path = "crates/minekamp-ui" }

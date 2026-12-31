@@ -1,0 +1,12 @@
+[package]
+name = "minekamp-ui"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gpui = "=0.3.0"
+# `runtime_shaders` is enabled because this machine's Xcode installation has
+# no offline Metal Toolchain component; GPUI compiles its shaders at runtime
+# instead. See docs/architecture.md.
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "runtime_shaders"] }
+minekamp-core = { path = "../minekamp-core" }
