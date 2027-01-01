@@ -7,11 +7,13 @@ mod dashboard;
 mod format;
 mod inspector;
 mod map;
+mod mods_section;
 mod navigation;
 mod runtime;
 mod sections;
 mod sidebar;
 pub mod theme;
+mod world_section;
 
 pub use app::MineKampView;
 

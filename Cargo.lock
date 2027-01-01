@@ -2753,10 +2753,12 @@ dependencies = [
 name = "minekamp-core"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "rusqlite",
  "serde",
  "serde_json",
  "sha1",
+ "toml 0.8.23",
  "ureq",
 ]
 

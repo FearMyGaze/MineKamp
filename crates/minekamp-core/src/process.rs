@@ -541,6 +541,94 @@ mod tests {
     }
 
     #[test]
+    fn launch_spec_uses_loader_specific_arguments() {
+        let dir = std::env::temp_dir().join(format!(
+            "minekamp-process-loader-spec-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let make = |kind: ServerKind, loader: Option<&str>, suffix: &str| {
+            let draft = crate::profile::ProfileDraft {
+                name: "Loader".into(),
+                kind,
+                minecraft_version: "1.21.4".into(),
+                loader_version: loader.map(str::to_owned),
+                allocated_ram_mb: 5120,
+                port: 25566,
+                eula_accepted: true,
+            };
+            crate::profile::ServerProfile::create(draft, &dir, &format!("1-{suffix}"), 1).unwrap()
+        };
+
+        let fabric = make(ServerKind::Fabric, Some("0.20.1"), "fabric");
+        assert!(LaunchSpec::for_java(&fabric, "/bin/sh").is_err());
+        std::fs::create_dir_all(&fabric.directory).unwrap();
+        std::fs::write(fabric.fabric_launcher_jar(), b"jar").unwrap();
+        let spec = LaunchSpec::for_java(&fabric, "/bin/sh").unwrap();
+        assert_eq!(
+            spec.arguments,
+            vec![
+                "-Xms1024M".to_string(),
+                "-Xmx5120M".to_string(),
+                "-jar".to_string(),
+                "fabric-server-launch.jar".to_string(),
+                "nogui".to_string()
+            ]
+        );
+
+        let mut forge = make(ServerKind::Forge, Some("54.1.22"), "forge");
+        assert!(LaunchSpec::for_java(&forge, "/bin/sh").is_err());
+        let arg_file = forge.launch_arg_file_relative().unwrap();
+        assert_eq!(
+            arg_file,
+            "libraries/net/minecraftforge/forge/1.21.4-54.1.22/unix_args.txt"
+        );
+        let arg_path = forge.directory.join(&arg_file);
+        std::fs::create_dir_all(arg_path.parent().unwrap()).unwrap();
+        std::fs::write(&arg_path, "@libraries/foo.jar\n").unwrap();
+        let spec = LaunchSpec::for_java(&forge, "/bin/sh").unwrap();
+        assert_eq!(
+            spec.arguments,
+            vec![
+                "-Xms1024M".to_string(),
+                "-Xmx5120M".to_string(),
+                format!("@{arg_file}"),
+                "nogui".to_string()
+            ]
+        );
+
+        let mut neo = make(ServerKind::NeoForge, Some("21.4.161"), "neo");
+        let arg_file = neo.launch_arg_file_relative().unwrap();
+        assert_eq!(
+            arg_file,
+            "libraries/net/neoforged/neoforge/21.4.161/unix_args.txt"
+        );
+        let arg_path = neo.directory.join(&arg_file);
+        std::fs::create_dir_all(arg_path.parent().unwrap()).unwrap();
+        std::fs::write(&arg_path, "-cp libraries/foo.jar\n").unwrap();
+        let spec = LaunchSpec::for_java(&neo, "/bin/sh").unwrap();
+        assert_eq!(
+            spec.arguments,
+            vec![
+                "-Xms1024M".to_string(),
+                "-Xmx5120M".to_string(),
+                format!("@{arg_file}"),
+                "nogui".to_string()
+            ]
+        );
+
+        neo.loader_version = None;
+        assert!(LaunchSpec::for_java(&neo, "/bin/sh").is_err());
+        forge.loader_version = None;
+        assert!(LaunchSpec::for_java(&forge, "/bin/sh").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn starts_reports_running_and_exits_when_done() {
         let (engine, receiver) = ServerEngine::new();
         let dir = std::env::temp_dir();

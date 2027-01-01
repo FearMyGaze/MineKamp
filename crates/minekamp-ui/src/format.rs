@@ -27,6 +27,23 @@ pub fn format_duration(seconds: u64) -> String {
     }
 }
 
+/// Formats a byte count using binary units with one or two decimals.
+pub fn format_bytes(bytes: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = KIB * 1024.0;
+    const GIB: f64 = MIB * 1024.0;
+    let value = bytes as f64;
+    if value >= GIB {
+        format!("{:.2} GiB", value / GIB)
+    } else if value >= MIB {
+        format!("{:.1} MiB", value / MIB)
+    } else if value >= KIB {
+        format!("{:.1} KiB", value / KIB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
 /// Formats a past timestamp relative to `now` (both Unix seconds).
 pub fn format_ago(timestamp_unix: u64, now_unix: u64) -> String {
     if now_unix <= timestamp_unix {
@@ -42,6 +59,17 @@ pub fn format_ago(timestamp_unix: u64, now_unix: u64) -> String {
     } else {
         format!("{}d ago", diff / 86_400)
     }
+}
+
+/// Formats a Unix timestamp as UTC `HH:MM:SS`.
+pub fn format_clock(timestamp_unix: u64) -> String {
+    let seconds = timestamp_unix % 86_400;
+    format!(
+        "{:02}:{:02}:{:02}",
+        seconds / 3_600,
+        (seconds % 3_600) / 60,
+        seconds % 60
+    )
 }
 
 /// Formats block coordinates for display.
@@ -76,12 +104,28 @@ mod tests {
     }
 
     #[test]
+    fn bytes_use_binary_units() {
+        assert_eq!(format_bytes(0), "0 B");
+        assert_eq!(format_bytes(1023), "1023 B");
+        assert_eq!(format_bytes(1024), "1.0 KiB");
+        assert_eq!(format_bytes(5 * 1024 * 1024), "5.0 MiB");
+        assert_eq!(format_bytes(3 * 1024 * 1024 * 1024), "3.00 GiB");
+    }
+
+    #[test]
     fn relative_times_are_human_readable() {
         assert_eq!(format_ago(100, 100), "just now");
         assert_eq!(format_ago(100, 130), "just now");
         assert_eq!(format_ago(100, 400), "5m ago");
         assert_eq!(format_ago(100, 100 + 7_200), "2h ago");
         assert_eq!(format_ago(100, 100 + 3 * 86_400), "3d ago");
+    }
+
+    #[test]
+    fn clock_formats_utc_time() {
+        assert_eq!(format_clock(0), "00:00:00");
+        assert_eq!(format_clock(3_661), "01:01:01");
+        assert_eq!(format_clock(86_399), "23:59:59");
     }
 
     #[test]

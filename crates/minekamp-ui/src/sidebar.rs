@@ -66,7 +66,11 @@ impl MineKampView {
                                     .text_color(rgb(theme::TEXT))
                                     .child("Players"),
                             )
-                            .child(components::demo_badge("DEMO")),
+                            .child(components::demo_badge(if self.state.is_demo() {
+                                "DEMO"
+                            } else {
+                                "LIVE"
+                            })),
                     )
                     .child(
                         div()
@@ -195,7 +199,7 @@ impl MineKampView {
                                 } else {
                                     theme::TEXT
                                 }))
-                                .truncate()
+                                .whitespace_normal()
                                 .child(if query_empty {
                                     SharedString::from("Search players…")
                                 } else if search_focused {
@@ -256,7 +260,12 @@ impl MineKampView {
                                         .text_xs()
                                         .text_color(rgb(theme::TEXT_DIM))
                                         .text_center()
-                                        .child("Try a different name or UUID search."),
+                                        .whitespace_normal()
+                                        .child(if query_empty {
+                                            "Players are tracked from the running server's join and leave events."
+                                        } else {
+                                            "Try a different name or UUID search."
+                                        }),
                                 ),
                         )
                     })
@@ -366,7 +375,12 @@ impl MineKampView {
         let detail = if online {
             let info = player.online.as_ref();
             match info {
-                Some(info) => format!("Online · {} · {} ms", info.dimension.label(), info.ping_ms),
+                Some(info) => match info.ping_ms {
+                    Some(ping) => {
+                        format!("Online · {} · {ping} ms", info.dimension.label())
+                    }
+                    None => format!("Online · {}", info.dimension.label()),
+                },
                 None => "Online".to_string(),
             }
         } else {
@@ -413,23 +427,27 @@ impl MineKampView {
                     .child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap_2()
+                            .min_w(px(0.))
                             .child(
                                 div()
+                                    .min_w(px(0.))
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(theme::TEXT))
-                                    .truncate()
+                                    .whitespace_normal()
                                     .child(SharedString::from(player.username.clone())),
                             )
                             .child(components::online_dot(online)),
                     )
                     .child(
                         div()
+                            .min_w(px(0.))
                             .text_xs()
                             .text_color(rgb(theme::TEXT_DIM))
-                            .truncate()
+                            .whitespace_normal()
                             .child(SharedString::from(detail)),
                     ),
             )

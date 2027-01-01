@@ -107,9 +107,10 @@ impl LoaderInstaller {
             self.fabric_base
         );
         let loaders_text = self.get_text(&loaders_url)?;
-        let entries: Vec<FabricLoaderEntry> = serde_json::from_str(&loaders_text).map_err(|error| {
-            CoreError::Loader(format!("Invalid Fabric loader metadata: {error}"))
-        })?;
+        let entries: Vec<FabricLoaderEntry> =
+            serde_json::from_str(&loaders_text).map_err(|error| {
+                CoreError::Loader(format!("Invalid Fabric loader metadata: {error}"))
+            })?;
         if entries.is_empty() {
             return Err(CoreError::UnsupportedVersion(format!(
                 "No Fabric loader versions are available for Minecraft {minecraft_version}."
@@ -145,7 +146,9 @@ impl LoaderInstaller {
         let installers_url = format!("{}/v2/versions/installer", self.fabric_base);
         let installers_text = self.get_text(&installers_url)?;
         let installers: Vec<FabricInstallerEntry> = serde_json::from_str(&installers_text)
-            .map_err(|error| CoreError::Loader(format!("Invalid Fabric installer metadata: {error}")))?;
+            .map_err(|error| {
+                CoreError::Loader(format!("Invalid Fabric installer metadata: {error}"))
+            })?;
         let installer_version = installers
             .iter()
             .filter(|entry| entry.stable)
@@ -190,12 +193,8 @@ impl LoaderInstaller {
                 "Forge has no published versions for Minecraft {minecraft_version}."
             )));
         }
-        let normalized_requested = requested.map(|version| {
-            version
-                .strip_prefix(&prefix)
-                .unwrap_or(version)
-                .to_string()
-        });
+        let normalized_requested =
+            requested.map(|version| version.strip_prefix(&prefix).unwrap_or(version).to_string());
         let loader_version = match normalized_requested {
             Some(version) => versions
                 .iter()
@@ -303,7 +302,12 @@ impl LoaderInstaller {
 
     fn get_sha1(&self, url: &str) -> CoreResult<String> {
         let text = self.get_text(url)?;
-        let value = text.trim().split_whitespace().next().unwrap_or("").to_string();
+        let value = text
+            .trim()
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_string();
         if value.len() != 40 || !value.chars().all(|c| c.is_ascii_hexdigit()) {
             return Err(CoreError::Integrity(format!(
                 "Invalid SHA-1 checksum returned by {url}."
@@ -570,7 +574,10 @@ fn run_loader_installer(
         push_tail(&mut tail, line);
     }
     let status = child.wait().map_err(|error| {
-        CoreError::Loader(format!("Could not wait for {} installer: {error}", kind.label()))
+        CoreError::Loader(format!(
+            "Could not wait for {} installer: {error}",
+            kind.label()
+        ))
     })?;
     if !status.success() {
         let summary = tail.into_iter().collect::<Vec<_>>().join(" | ");
@@ -778,7 +785,9 @@ mod tests {
             4,
         );
         let installer = LoaderInstaller::with_bases(&base, &base, &base);
-        let latest = installer.resolve(ServerKind::Fabric, "1.21.4", None).unwrap();
+        let latest = installer
+            .resolve(ServerKind::Fabric, "1.21.4", None)
+            .unwrap();
         assert_eq!(latest.loader_version, "0.20.1");
         assert_eq!(
             latest.artifact_url,
@@ -825,7 +834,9 @@ mod tests {
             4,
         );
         let installer = LoaderInstaller::with_bases(&base, &base, &base);
-        let forge = installer.resolve(ServerKind::Forge, "1.21.4", None).unwrap();
+        let forge = installer
+            .resolve(ServerKind::Forge, "1.21.4", None)
+            .unwrap();
         assert_eq!(forge.loader_version, "54.1.22");
         assert_eq!(forge.artifact_sha1.as_deref(), Some(forge_sha.as_str()));
         let neo = installer
@@ -867,17 +878,23 @@ mod tests {
         };
         let mut progress_calls = 0;
         installer
-            .install(&profile, &release, Path::new("/nonexistent/java"), &mut |_| {
-                progress_calls += 1
-            }, &mut |_| {})
+            .install(
+                &profile,
+                &release,
+                Path::new("/nonexistent/java"),
+                &mut |_| progress_calls += 1,
+                &mut |_| {},
+            )
             .unwrap();
         handle.join().unwrap();
         assert_eq!(fs::read(profile.fabric_launcher_jar()).unwrap(), launcher);
         assert!(profile.fabric_launcher_jar().is_file());
         assert!(crate::vanilla::eula_accepted_in_dir(&profile.directory));
-        assert!(fs::read_to_string(profile.directory.join("server.properties"))
-            .unwrap()
-            .contains("server-port=25566"));
+        assert!(
+            fs::read_to_string(profile.directory.join("server.properties"))
+                .unwrap()
+                .contains("server-port=25566")
+        );
         assert!(progress_calls > 0);
         assert!(!profile.server_jar().exists());
         let _ = fs::remove_dir_all(&root);
@@ -892,7 +909,8 @@ mod tests {
         let (base, handle) = spawn_fixture(
             move |_| {
                 vec![(
-                    "/net/minecraftforge/forge/1.21.4-54.1.22/forge-1.21.4-54.1.22-installer.jar".into(),
+                    "/net/minecraftforge/forge/1.21.4-54.1.22/forge-1.21.4-54.1.22-installer.jar"
+                        .into(),
                     installer_bytes.clone(),
                 )]
             },
@@ -908,8 +926,9 @@ mod tests {
             artifact_sha1: Some(sha),
         };
         let root = temp_dir("forge-install");
-        let profile = ServerProfile::create(draft(ServerKind::Forge, Some("54.1.22")), &root, "forge", 1)
-            .unwrap();
+        let profile =
+            ServerProfile::create(draft(ServerKind::Forge, Some("54.1.22")), &root, "forge", 1)
+                .unwrap();
         let script = root.join("fake-java.sh");
         fs::write(
             &script,
@@ -929,9 +948,18 @@ mod tests {
             })
             .unwrap();
         handle.join().unwrap();
-        assert!(profile.directory.join("libraries/net/minecraftforge/forge/1.21.4-54.1.22/unix_args.txt").is_file());
+        assert!(
+            profile
+                .directory
+                .join("libraries/net/minecraftforge/forge/1.21.4-54.1.22/unix_args.txt")
+                .is_file()
+        );
         assert!(!profile.directory.join("forge.jar").exists());
-        assert!(output_lines.iter().any(|line| line.contains("installed successfully")));
+        assert!(
+            output_lines
+                .iter()
+                .any(|line| line.contains("installed successfully"))
+        );
         assert!(crate::vanilla::eula_accepted_in_dir(&profile.directory));
         // load_profile with stored loader version now detects the installation.
         let mut stored = profile.clone();
@@ -947,7 +975,8 @@ mod tests {
         let (base, handle) = spawn_fixture(
             |_| {
                 vec![(
-                    "/net/minecraftforge/forge/1.21.4-54.1.22/forge-1.21.4-54.1.22-installer.jar".into(),
+                    "/net/minecraftforge/forge/1.21.4-54.1.22/forge-1.21.4-54.1.22-installer.jar"
+                        .into(),
                     b"forge installer jar".to_vec(),
                 )]
             },
@@ -963,10 +992,15 @@ mod tests {
             artifact_sha1: Some(sha1_hex(b"forge installer jar")),
         };
         let root = temp_dir("forge-fail");
-        let profile = ServerProfile::create(draft(ServerKind::Forge, Some("54.1.22")), &root, "forge", 1)
-            .unwrap();
+        let profile =
+            ServerProfile::create(draft(ServerKind::Forge, Some("54.1.22")), &root, "forge", 1)
+                .unwrap();
         let script = root.join("fake-java.sh");
-        fs::write(&script, "#!/bin/sh\necho 'installer exploded' >&2\nexit 7\n").unwrap();
+        fs::write(
+            &script,
+            "#!/bin/sh\necho 'installer exploded' >&2\nexit 7\n",
+        )
+        .unwrap();
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
@@ -1012,7 +1046,13 @@ mod tests {
         };
         let installer = LoaderInstaller::with_bases(&base, &base, &base);
         let error = installer
-            .install(&profile, &release, Path::new("/bin/sh"), &mut |_| {}, &mut |_| {})
+            .install(
+                &profile,
+                &release,
+                Path::new("/bin/sh"),
+                &mut |_| {},
+                &mut |_| {},
+            )
             .unwrap_err();
         handle.join().unwrap();
         assert!(matches!(error, CoreError::Integrity(_)));

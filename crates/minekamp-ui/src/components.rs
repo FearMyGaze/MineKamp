@@ -15,6 +15,7 @@ pub fn panel() -> Div {
 
 pub fn demo_badge(label: impl Into<SharedString>) -> Div {
     div()
+        .flex_none()
         .px_2()
         .py_0p5()
         .rounded_md()
@@ -72,28 +73,17 @@ pub fn info_row(label: impl Into<SharedString>, value: impl Into<SharedString>) 
                 .flex_none()
                 .text_xs()
                 .text_color(rgb(theme::TEXT_DIM))
+                .whitespace_nowrap()
                 .child(label.into()),
         )
         .child(
             div()
+                .flex_1()
+                .min_w(px(0.))
+                .whitespace_normal()
                 .text_sm()
                 .text_color(rgb(theme::TEXT))
                 .text_right()
                 .child(value.into()),
         )
-}
-
-pub fn action_button(label: impl Into<SharedString>) -> Div {
-    // Placeholder-style button used only for actions that are explicitly
-    // unavailable until a later milestone. It is rendered muted and inert.
-    div()
-        .px_3()
-        .py_2()
-        .rounded_md()
-        .bg(rgb(theme::SURFACE_ALT))
-        .border_1()
-        .border_color(rgb(theme::BORDER))
-        .text_sm()
-        .text_color(rgb(theme::TEXT_DIM))
-        .child(label.into())
 }

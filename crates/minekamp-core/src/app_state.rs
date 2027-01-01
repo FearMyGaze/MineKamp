@@ -74,6 +74,13 @@ pub enum GameMode {
 }
 
 impl GameMode {
+    pub const ALL: [GameMode; 4] = [
+        GameMode::Survival,
+        GameMode::Creative,
+        GameMode::Adventure,
+        GameMode::Spectator,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             GameMode::Survival => "Survival",
@@ -117,7 +124,9 @@ pub struct OnlineInfo {
     pub dimension: Dimension,
     /// Live position, when position telemetry is available.
     pub position: Option<Position>,
-    pub ping_ms: u32,
+    /// Measured player ping, when a telemetry source provides it. Vanilla
+    /// console log polling does not, so this is `None` rather than a fake zero.
+    pub ping_ms: Option<u32>,
     pub session_started_unix: u64,
 }
 
@@ -319,6 +328,37 @@ impl AppState {
     pub fn zoom_map_out(&mut self) {
         self.map.zoom_out();
     }
+
+    /// Pans the map in world direction fractions of the visible view
+    /// (`east` positive = +X, `south` positive = +Z).
+    pub fn pan_map(&mut self, east: f64, south: f64) {
+        self.map.pan_step(east, south);
+    }
+
+    /// Pans the map from a drag expressed as normalized viewport fractions.
+    pub fn pan_map_screen(&mut self, dx_fraction: f32, dz_fraction: f32) {
+        self.map.pan_by_screen_fraction(dx_fraction, dz_fraction);
+    }
+
+    pub fn reset_map_view(&mut self) {
+        self.map.reset_view();
+    }
+
+    /// Centers the map on the selected player's live position and switches to
+    /// that player's dimension. Historical positions are never used.
+    pub fn center_map_on_selected(&mut self) -> bool {
+        let target = self.selected_player().and_then(|player| {
+            player
+                .live_position()
+                .map(|(position, dimension)| (*position, dimension))
+        });
+        let Some((position, dimension)) = target else {
+            return false;
+        };
+        self.map.set_dimension(dimension);
+        self.map.center_on(&position);
+        true
+    }
 }
 
 #[cfg(test)]
@@ -341,7 +381,7 @@ mod tests {
             online: online.then_some(OnlineInfo {
                 dimension: Dimension::Overworld,
                 position: Some(Position::new(10.0, 64.0, 20.0)),
-                ping_ms: 25,
+                ping_ms: Some(25),
                 session_started_unix: 100,
             }),
             last_seen_unix: last_seen,
@@ -422,6 +462,30 @@ mod tests {
     }
 
     #[test]
+    fn map_navigation_and_center_on_selected_live_player() {
+        let mut state = test_state(vec![test_player("a", "Alice", true, None)]);
+        assert!(!state.center_map_on_selected());
+        assert!(state.select_player("a"));
+        state.pan_map(2.0, -1.0);
+        assert!(state.map.center_x > 0.0);
+        assert!(state.map.center_z < 0.0);
+        state.reset_map_view();
+        assert_eq!(state.map.center_x, 0.0);
+        assert_eq!(state.map.center_z, 0.0);
+        assert!(state.center_map_on_selected());
+        assert_eq!(state.map.center_x, 10.0);
+        assert_eq!(state.map.center_z, 20.0);
+        assert_eq!(state.map.dimension, Dimension::Overworld);
+
+        // Offline historical positions must not be used by the live map.
+        let mut offline = test_player("b", "Bob", false, Some(10));
+        offline.online = None;
+        let mut offline_state = test_state(vec![offline]);
+        assert!(offline_state.select_player("b"));
+        assert!(!offline_state.center_map_on_selected());
+    }
+
+    #[test]
     fn live_position_only_returned_for_online_players() {
         let online = test_player("a", "Alice", true, None);
         assert!(online.live_position().is_some());
@@ -434,7 +498,7 @@ mod tests {
         offline.online = Some(OnlineInfo {
             dimension: Dimension::Overworld,
             position: None,
-            ping_ms: 0,
+            ping_ms: None,
             session_started_unix: 1,
         });
         assert!(offline.live_position().is_none());

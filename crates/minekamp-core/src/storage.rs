@@ -8,14 +8,14 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::error::{CoreError, CoreResult};
 use crate::profile::{ServerKind, ServerProfile};
 
-const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 9;
 
 /// Lightweight SQLite database wrapper owned by the application layer.
 ///
 /// The database is intentionally independent from GPUI. Callers decide when
 /// to open it; `open_default` resolves the standard per-user location on macOS.
 pub struct Database {
-    connection: Connection,
+    pub(crate) connection: Connection,
     path: Option<PathBuf>,
 }
 
@@ -149,6 +149,20 @@ impl Database {
     }
 
     pub fn delete_profile(&self, id: &str) -> CoreResult<bool> {
+        for table in [
+            "installed_mods",
+            "backups",
+            "backup_settings",
+            "performance_samples",
+            "tick_metrics",
+        ] {
+            self.connection
+                .execute(
+                    &format!("DELETE FROM {table} WHERE profile_id = ?1"),
+                    params![id],
+                )
+                .map_err(storage_error)?;
+        }
         let affected = self
             .connection
             .execute("DELETE FROM server_profiles WHERE id = ?1", params![id])
@@ -237,6 +251,234 @@ fn run_migrations(connection: &Connection) -> CoreResult<()> {
             )
             .map_err(storage_error)?;
     }
+    if current < 4 {
+        // Version 4 introduces persistent player records, sessions and
+        // position history tracked from server logs.
+        connection
+            .execute_batch(
+                "BEGIN;
+                 CREATE TABLE IF NOT EXISTS players (
+                    id TEXT PRIMARY KEY,
+                    profile_id TEXT NOT NULL,
+                    username TEXT NOT NULL,
+                    username_lower TEXT NOT NULL,
+                    uuid TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'offline',
+                    gamemode TEXT NOT NULL DEFAULT 'survival',
+                    first_join_unix INTEGER NOT NULL,
+                    last_seen_unix INTEGER,
+                    last_known_dimension TEXT NOT NULL DEFAULT 'overworld',
+                    last_known_x REAL,
+                    last_known_y REAL,
+                    last_known_z REAL,
+                    total_playtime_secs INTEGER NOT NULL DEFAULT 0,
+                    online_since_unix INTEGER,
+                    online_dimension TEXT,
+                    online_x REAL,
+                    online_y REAL,
+                    online_z REAL,
+                    ping_ms INTEGER NOT NULL DEFAULT 0,
+                    updated_at_unix INTEGER NOT NULL
+                 );
+                 CREATE UNIQUE INDEX IF NOT EXISTS idx_players_profile_name
+                    ON players(profile_id, username_lower);
+                 CREATE TABLE IF NOT EXISTS player_sessions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    player_id TEXT NOT NULL,
+                    profile_id TEXT NOT NULL,
+                    joined_at_unix INTEGER NOT NULL,
+                    left_at_unix INTEGER,
+                    duration_secs INTEGER
+                 );
+                 CREATE INDEX IF NOT EXISTS idx_player_sessions_player
+                    ON player_sessions(player_id);
+                 CREATE TABLE IF NOT EXISTS player_position_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    player_id TEXT NOT NULL,
+                    profile_id TEXT NOT NULL,
+                    dimension TEXT NOT NULL,
+                    x REAL NOT NULL,
+                    y REAL NOT NULL,
+                    z REAL NOT NULL,
+                    recorded_at_unix INTEGER NOT NULL
+                 );
+                 CREATE INDEX IF NOT EXISTS idx_player_positions_player
+                    ON player_position_history(player_id, recorded_at_unix);
+                 PRAGMA user_version = 4;
+                 COMMIT;",
+            )
+            .map_err(storage_error)?;
+    }
+    if current < 5 {
+        // Version 5 adds command history, saved presets, Quick Action
+        // definitions and audit records for the Command Center.
+        connection
+            .execute_batch(
+                "BEGIN;
+                 CREATE TABLE IF NOT EXISTS command_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    profile_id TEXT NOT NULL,
+                    command TEXT NOT NULL,
+                    executed_at_unix INTEGER NOT NULL,
+                    result TEXT NOT NULL DEFAULT 'sent'
+                 );
+                 CREATE INDEX IF NOT EXISTS idx_command_history_profile
+                    ON command_history(profile_id, id);
+                 CREATE TABLE IF NOT EXISTS command_presets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    profile_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    command TEXT NOT NULL,
+                    created_at_unix INTEGER NOT NULL
+                 );
+                 CREATE INDEX IF NOT EXISTS idx_command_presets_profile
+                    ON command_presets(profile_id, id);
+                 CREATE TABLE IF NOT EXISTS action_definitions (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    icon TEXT NOT NULL DEFAULT '',
+                    category TEXT NOT NULL DEFAULT '',
+                    description TEXT NOT NULL DEFAULT '',
+                    command_template TEXT NOT NULL,
+                    parameters_json TEXT NOT NULL DEFAULT '[]',
+                    requires_confirmation INTEGER NOT NULL DEFAULT 0,
+                    created_at_unix INTEGER NOT NULL,
+                    updated_at_unix INTEGER NOT NULL
+                 );
+                 CREATE TABLE IF NOT EXISTS audit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    profile_id TEXT NOT NULL,
+                    timestamp_unix INTEGER NOT NULL,
+                    action_type TEXT NOT NULL,
+                    target TEXT NOT NULL,
+                    parameters TEXT NOT NULL DEFAULT '',
+                    result TEXT NOT NULL
+                 );
+                 CREATE INDEX IF NOT EXISTS idx_audit_timestamp
+                    ON audit_logs(timestamp_unix);
+                 PRAGMA user_version = 5;
+                 COMMIT;",
+            )
+            .map_err(storage_error)?;
+    }
+    if current < 6 {
+        // Version 6 records installed mod metadata, checksums and source URLs
+        // so the Mod Manager and modpack export can track installed files.
+        connection
+            .execute_batch(
+                "BEGIN;
+                 CREATE TABLE IF NOT EXISTS installed_mods (
+                    profile_id TEXT NOT NULL,
+                    file_name TEXT NOT NULL,
+                    mod_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    version TEXT NOT NULL,
+                    loader TEXT NOT NULL,
+                    sha1 TEXT NOT NULL,
+                    source_url TEXT,
+                    installed_at_unix INTEGER NOT NULL,
+                    PRIMARY KEY (profile_id, file_name)
+                 );
+                 CREATE INDEX IF NOT EXISTS idx_installed_mods_profile
+                    ON installed_mods(profile_id);
+                 PRAGMA user_version = 6;
+                 COMMIT;",
+            )
+            .map_err(storage_error)?;
+    }
+    if current < 7 {
+        // Version 7 adds backup history records and per-profile automatic
+        // backup policies.
+        connection
+            .execute_batch(
+                "BEGIN;
+                 CREATE TABLE IF NOT EXISTS backups (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    profile_id TEXT NOT NULL,
+                    world_name TEXT NOT NULL,
+                    file_name TEXT NOT NULL,
+                    label TEXT NOT NULL DEFAULT '',
+                    kind TEXT NOT NULL,
+                    format_version INTEGER NOT NULL,
+                    size_bytes INTEGER NOT NULL,
+                    sha1 TEXT NOT NULL,
+                    consistency TEXT NOT NULL,
+                    created_at_unix INTEGER NOT NULL,
+                    UNIQUE(profile_id, file_name)
+                 );
+                 CREATE INDEX IF NOT EXISTS idx_backups_profile
+                    ON backups(profile_id, created_at_unix DESC, id DESC);
+                 CREATE TABLE IF NOT EXISTS backup_settings (
+                    profile_id TEXT PRIMARY KEY,
+                    enabled INTEGER NOT NULL DEFAULT 0,
+                    interval_minutes INTEGER NOT NULL DEFAULT 30,
+                    retention_count INTEGER NOT NULL DEFAULT 5,
+                    last_scheduled_at_unix INTEGER,
+                    updated_at_unix INTEGER NOT NULL
+                 );
+                 PRAGMA user_version = 7;
+                 COMMIT;",
+            )
+            .map_err(storage_error)?;
+    }
+    if current < 8 {
+        // Version 8 stores process/JVM/disk performance history and optional
+        // tick (TPS/tick-duration) measurements.
+        connection
+            .execute_batch(
+                "BEGIN;
+                 CREATE TABLE IF NOT EXISTS performance_samples (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    profile_id TEXT NOT NULL,
+                    sampled_at_unix INTEGER NOT NULL,
+                    cpu_percent REAL,
+                    rss_bytes INTEGER,
+                    jvm_heap_used_bytes INTEGER,
+                    jvm_heap_max_bytes INTEGER,
+                    disk_usage_bytes INTEGER,
+                    world_size_bytes INTEGER
+                 );
+                 CREATE INDEX IF NOT EXISTS idx_performance_samples_profile
+                    ON performance_samples(profile_id, sampled_at_unix DESC, id DESC);
+                 CREATE TABLE IF NOT EXISTS tick_metrics (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    profile_id TEXT NOT NULL,
+                    recorded_at_unix INTEGER NOT NULL,
+                    tps_5s REAL,
+                    tps_10s REAL,
+                    tps_1m REAL,
+                    tps_5m REAL,
+                    tps_15m REAL,
+                    tick_min_ms_1m REAL,
+                    tick_median_ms_1m REAL,
+                    tick_p95_ms_1m REAL,
+                    tick_max_ms_1m REAL,
+                    source TEXT NOT NULL DEFAULT 'spark'
+                 );
+                 CREATE INDEX IF NOT EXISTS idx_tick_metrics_profile
+                    ON tick_metrics(profile_id, recorded_at_unix DESC, id DESC);
+                 PRAGMA user_version = 8;
+                 COMMIT;",
+            )
+            .map_err(storage_error)?;
+    }
+    if current < 9 {
+        // Version 9 adds the originating application session to audit entries
+        // and indexes for filtered audit log queries.
+        connection
+            .execute_batch(
+                "BEGIN;
+                 ALTER TABLE audit_logs
+                    ADD COLUMN session_id TEXT NOT NULL DEFAULT '';
+                 CREATE INDEX IF NOT EXISTS idx_audit_profile
+                    ON audit_logs(profile_id, id DESC);
+                 CREATE INDEX IF NOT EXISTS idx_audit_action
+                    ON audit_logs(action_type, id DESC);
+                 PRAGMA user_version = 9;
+                 COMMIT;",
+            )
+            .map_err(storage_error)?;
+    }
     Ok(())
 }
 
@@ -313,7 +555,7 @@ fn row_to_profile(row: &rusqlite::Row<'_>) -> rusqlite::Result<CoreResult<Server
     }))
 }
 
-fn storage_error(error: rusqlite::Error) -> CoreError {
+pub(crate) fn storage_error(error: rusqlite::Error) -> CoreError {
     CoreError::Storage(error.to_string())
 }
 

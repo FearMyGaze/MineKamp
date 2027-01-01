@@ -164,7 +164,7 @@ mod tests {
             online: online.then_some(OnlineInfo {
                 dimension: Dimension::Overworld,
                 position: Some(Position::new(0.0, 64.0, 0.0)),
-                ping_ms: 20,
+                ping_ms: Some(20),
                 session_started_unix: 1,
             }),
             last_seen_unix: last_seen,

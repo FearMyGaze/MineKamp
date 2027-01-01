@@ -144,24 +144,28 @@ impl MineKampView {
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(rgb(theme::TEXT_MUTED))
-                                        .child("MILESTONE 1"),
+                                        .child("MVP STATUS"),
                                 )
                                 .child(
                                     div()
                                         .px_1p5()
                                         .py_0p5()
                                         .rounded_md()
-                                        .bg(rgb(theme::AMBER_BG))
+                                        .bg(rgb(theme::GREEN_BG))
                                         .text_xs()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(theme::AMBER))
-                                        .child("DEMO"),
+                                        .text_color(rgb(theme::GREEN))
+                                        .child("READY"),
                                 ),
                         )
                         .child(
-                            div().text_xs().text_color(rgb(theme::TEXT_DIM)).child(
-                                "Native GPUI foundation. No server engine is connected yet.",
-                            ),
+                            div()
+                                .text_xs()
+                                .text_color(rgb(theme::TEXT_DIM))
+                                .whitespace_normal()
+                                .child(
+                                    "Server engine, Command Center, player tracking, world/mod/backup tools, audit log and live map are implemented. Player and map data are live with an active profile and clearly labelled demo data otherwise.",
+                                ),
                         ),
                 ),
             )

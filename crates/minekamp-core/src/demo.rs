@@ -56,7 +56,7 @@ fn online_player(
         online: Some(OnlineInfo {
             dimension,
             position: Some(pos),
-            ping_ms,
+            ping_ms: Some(ping_ms),
             session_started_unix: now.saturating_sub(session_secs),
         }),
         last_seen_unix: None,
